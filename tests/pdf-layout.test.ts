@@ -1,4 +1,6 @@
 import assert from "node:assert/strict";
+import { Component, FileView } from "obsidian";
+import { onPageReady } from "../src/pdf/pdf-layer";
 import { LeftAnnotationSpace, requiredLeftGutter } from "../src/pdf/annotation-space";
 import { anchorTop, defaultFreeXPct, freeLeft, measurePageBox, pdfRectInPageBox } from "../src/pdf/page-geometry";
 import { railGapPt, railLeft, railWidthPt } from "../src/pdf/rail-layout";
@@ -131,4 +133,31 @@ introducedSpace.apply(fakeRailScroller as never, fakeViewerRoot as never, 200);
 introducedSpace.commit(fakeRailScroller as never);
 assert.equal(fakeRailScroller.scrollLeft, 100);
 
-console.log("pdf-page/rail-layout: 17 cases passed");
+// A high-zoom detail canvas shares the page div and pdfPage, but has no
+// viewport or getPagePoint. It must not replace the page used for highlights.
+{
+	const owner = new Component();
+	const view = new FileView();
+	const handlers = new Set<(event: unknown) => void>();
+	const eventBus = {
+		on: (name: string, cb: (event: unknown) => void) => { if (name === "pagerendered") handlers.add(cb); },
+		off: (_name: string, cb: (event: unknown) => void) => handlers.delete(cb),
+	};
+	const page = { ...fakePage, viewport: { convertToViewportPoint: (x: number, y: number) => [x * 2, (792 - y) * 2] } };
+	const detail = { div: page.div, pdfPage: page.pdfPage, pageView: page };
+	Object.assign(view, { viewer: { child: { pdfViewer: { pdfViewer: { _pages: [page] }, eventBus } } } });
+	const seen: unknown[] = [];
+	onPageReady(view, owner, (n, source) => {
+		assert.equal(n, 1);
+		seen.push(source);
+		assert.equal(pdfRectInPageBox(source, textRect, box).x1, 560);
+	});
+	for (const cb of handlers) cb({ pageNumber: 1, source: detail, isDetailView: true });
+	assert.deepEqual(seen, [page]);
+	for (const cb of handlers) cb({ pageNumber: 1, source: page });
+	assert.deepEqual(seen, [page, page]);
+	owner.unload();
+	assert.equal(handlers.size, 0);
+}
+
+console.log("pdf-page/rail-layout: 18 cases passed");

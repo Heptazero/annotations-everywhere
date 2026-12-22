@@ -54,6 +54,10 @@ export function onPdfViewerReady(
 	else component.then((child) => deliver(child.pdfViewer));
 }
 
+type PageRenderedEvent =
+	| { isDetailView?: false; pageNumber: number; source: PDFPageView }
+	| { isDetailView: true };
+
 interface PageInfo {
 	pageNumber: number;
 	pageView: PDFPageView;
@@ -97,7 +101,10 @@ export function onPageReady(
 
 		pdfViewer._pages?.forEach((pageView, i) => track(i + 1, pageView));
 
-		const handler = (data: { source: PDFPageView; pageNumber: number }) => {
+		const handler = (data: PageRenderedEvent) => {
+			// At high zoom pdf.js also renders a detail canvas. Its source shares
+			// the page div but has no viewport. Keep the full page for geometry.
+			if (data.isDetailView) return;
 			track(data.pageNumber, data.source);
 		};
 		obsidianViewer.eventBus?.on("pagerendered", handler);
